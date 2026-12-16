@@ -1,0 +1,195 @@
+<!-- ... existing code ... -->
+          const islandCount = stageNum < 18 ? 3 : (stageNum < 38 ? 4 : 5);
+          const startDeckW = Math.max(120, Math.round(185 - t * 55));
+          const baseFloorY = hasCeiling ? 405 : 380;
+
+          blocks.push({
+            id: 'start_plat',
+            x: 0,
+            y: baseFloorY,
+            w: startDeckW,
+            h: H - baseFloorY,
+            solid: true
+          });
+
+          let cursorX = startDeckW;
+          const endZoneReserve = hasFakeDoor ? 215 : (hasRunawayDoor ? 245 : 175);
+          const spanAvail = W - startDeckW - endZoneReserve;
+          const stepSpan = spanAvail / islandCount;
+
+          const fallSpeed = 125 + t * 145;
+          const slideSpeed = 440 + t * 380;
+          const slamSpeed = 820 + t * 420;
+          const lungeSpeed = 390 + t * 320;
+
+          let prevY = baseFloorY;
+
+          for (let i = 0; i < islandCount; i++) {
+            const maxSafeGap = Math.min(92, Math.round(stepSpan * 0.46));
+            const gapW = Math.max(52, Math.min(maxSafeGap, Math.round(54 + t * 32 + (rand() - 0.5) * 10)));
+            const platW = Math.max(76, Math.round(stepSpan - gapW));
+            const px = Math.round(cursorX + gapW);
+            const pyOffset = hasCeiling ? 0 : Math.round((rand() - 0.5) * (20 + t * 28));
+            const rawPy = Math.max(315, Math.min(420, baseFloorY + pyOffset));
+            // Never allow an upward jump step steeper than 48px so low-hop ceilings remain passable
+            const py = Math.max(prevY - 48, rawPy);
+            prevY = py;
+
+            const platId = `plat_${i}`;
+            const trapRoll = (stageNum * 7 + i * 5 + tier) % 4;
+
+            if (trapRoll === 0) {
+              const isThinBridge = stageNum >= 20 && i % 2 === 1;
+              blocks.push({
+                id: platId,
+                x: px,
+                y: py,
+                w: platW,
+                h: isThinBridge ? 24 : (H - py),
+                solid: true,
+                state: 'idle',
+                vy: 0
+              });
+              triggers.push({
+                triggered: false,
+                check: (p) => p.x + p.w > px + 16 && p.x < px + platW,
+                action: (lvl) => {
+                  const b = lvl.blocks.find(bl => bl.id === platId);
+                  if (b && b.state === 'idle') {
+                    b.state = 'falling';
+                    b.vy = fallSpeed;
+                    sfx.playTrapTrigger();
+                  }
+                }
+              });
+            } else if (trapRoll === 1) {
+              blocks.push({
+                id: platId,
+                x: px,
+                y: py,
+                w: platW,
+                h: H - py,
+                solid: true
+              });
+              const spikeW = Math.min(42, Math.max(24, Math.round(platW * 0.34)));
+              const spikeOnRight = (i + stageNum) % 2 === 0;
+              const spikeX = spikeOnRight ? (px + platW - spikeW - 6) : (px + 6);
+              const spId = `pop_sp_${i}`;
+              spikes.push({
+                id: spId,
+                x: spikeX,
+                y: py,
+                w: spikeW,
+                h: 22 + Math.round(t * 5),
+                dir: 'up',
+                extend: 0,
+                targetExtend: 0
+              });
+              triggers.push({
+                triggered: false,
+                check: (p) => p.grounded && p.x + p.w > px + 10 && p.x < px + platW - 10,
+                action: (lvl) => {
+                  const sp = lvl.spikes.find(s => s.id === spId);
+                  if (sp) {
+                    sp.targetExtend = 1;
+                    sfx.playTrapTrigger();
+                  }
+                }
+              });
+            } else if (trapRoll === 2) {
+              const shiftDist = Math.round((28 + t * 24) * ((i % 2 === 0) ? 1 : -0.7));
+              blocks.push({
+                id: platId,
+                x: px,
+                y: py,
+                w: platW,
+                h: H - py,
+                solid: true,
+                targetX: px,
+                slideSpeed
+              });
+              triggers.push({
+                triggered: false,
+                check: (p) => p.x + p.w > px - 22 && !p.grounded,
+                action: (lvl) => {
+                  const b = lvl.blocks.find(bl => bl.id === platId);
+                  if (b) {
+                    b.targetX = px + shiftDist;
+                    sfx.playTrapTrigger();
+                  }
+                }
+              });
+            } else {
+              blocks.push({
+                id: platId,
+                x: px,
+                y: py,
+                w: platW,
+                h: H - py,
+                solid: true
+              });
+              const sawId = `saw_${i}`;
+              spikes.push({
+                id: sawId,
+                x: px + platW - 30,
+                y: py,
+                w: 28,
+                h: 26,
+                dir: 'up',
+                extend: 1,
+                targetExtend: 1,
+                vx: 0,
+                minX: px + 6,
+                maxX: px + platW - 28
+              });
+              triggers.push({
+                triggered: false,
+                check: (p) => p.x + p.w > px + 8 && p.x < px + platW,
+                action: (lvl) => {
+                  const s = lvl.spikes.find(sp => sp.id === sawId);
+                  if (s && s.vx === 0) {
+                    s.vx = -lungeSpeed;
+                    sfx.playTrapTrigger();
+                  }
+                }
+              });
+            }
+
+            // Lethal ceiling crusher: triggers as you approach the gap so you can bait it,
+            // and leaves a 46px clearance (enough for a 32px player to tap-jump cleanly through!)
+            if (hasCeiling && i === Math.floor(islandCount / 2)) {
+              const ceilId = `crush_${i}`;
+              const startCeilH = Math.round(175 + t * 35);
+              const slamTargetH = py - 46;
+              blocks.push({
+                id: ceilId,
+                x: px - 6,
+                y: 0,
+                w: platW + 12,
+                h: startCeilH,
+                solid: true,
+                targetH: startCeilH,
+                slamSpeed,
+                isCrusher: true,
+                lethalCeiling: true
+              });
+              triggers.push({
+                triggered: false,
+                check: (p) => p.x + p.w > px - 28,
+                action: (lvl) => {
+                  const c = lvl.blocks.find(bl => bl.id === ceilId);
+                  if (c) {
+                    c.targetH = Math.max(startCeilH + 20, slamTargetH);
+                    sfx.playTrapTrigger();
+                  }
+                }
+              });
+            }
+
+            cursorX = px + platW;
+          }
+
+          const endGap = Math.min(86, Math.round(52 + t * 28));
+          const endStartX = Math.min(W - 140, cursorX + endGap);
+          const endFloorY = hasCeiling ? 405 : 375;
+<!-- ... existing code ... -->
